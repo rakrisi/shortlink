@@ -1,0 +1,181 @@
+package templates
+
+templ DetailPage(data DetailData) {
+	@AdminShell("Link "+data.Link.Code, data.CSRF, DetailBody(data))
+}
+
+templ DetailBody(data DetailData) {
+	<div id="detail-body" class="stack">
+		@FlashBanner(data.Flash)
+		<a class="back-link" href="/admin">← Back to links</a>
+		<div class="page-head detail-head">
+			<div>
+				<div class="detail-title-row">
+					<h1>{ DisplayTitle(data.Link) }</h1>
+					@StatusBadge(data.Status, StatusHint(data.Link, data.Status))
+				</div>
+				<div class="shortlink-row">
+					<code class="shortlink">{ data.ShortURL }</code>
+					@CopyButton(data.ShortURL, "Copy link")
+					<a class="btn btn-ghost btn-xs" href={ data.Link.TargetURL } target="_blank" rel="noopener noreferrer nofollow">Visit destination ↗</a>
+				</div>
+			</div>
+			<div class="detail-actions">
+				<button type="button" class="btn btn-ghost btn-sm" hx-post={ "/admin/links/" + data.Link.Code + "/toggle?view=detail&days=" + itoa(int64(data.Days)) } hx-target="#detail-body" hx-swap="outerHTML">
+					if data.Link.IsActive {
+						Disable link
+					} else {
+						Enable link
+					}
+				</button>
+				<button type="button" class="btn btn-danger btn-sm" hx-delete={ "/admin/links/" + data.Link.Code } hx-target="#detail-body" hx-swap="outerHTML" hx-confirm={ "Delete " + data.Link.Code + "? The short link stops working immediately. Click analytics are retained in the database." }>Delete</button>
+			</div>
+		</div>
+		<div class="detail-grid">
+			<section class="panel">
+				<h2 class="panel-title">Details</h2>
+				<dl class="meta-list">
+					<div>
+						<dt>Destination</dt>
+						<dd class="break-word"><a href={ data.Link.TargetURL } target="_blank" rel="noopener noreferrer nofollow">{ data.Link.TargetURL }</a></dd>
+					</div>
+					<div>
+						<dt>Code</dt>
+						<dd><code>{ data.Link.Code }</code></dd>
+					</div>
+					<div>
+						<dt>Created</dt>
+						<dd>{ FormatDateTime(data.Link.CreatedAt) }</dd>
+					</div>
+					<div>
+						<dt>Updated</dt>
+						<dd>{ FormatDateTime(data.Link.UpdatedAt) }</dd>
+					</div>
+					<div>
+						<dt>Expires</dt>
+						<dd>{ FormatOptionalTime(data.Link.ExpiresAt) }</dd>
+					</div>
+					<div>
+						<dt>Click limit</dt>
+						<dd>{ ClickLimitLabel(data.Link) }</dd>
+					</div>
+					<div>
+						<dt>Last click</dt>
+						<dd>{ LastClickLabel(data.Link, data.Now) }</dd>
+					</div>
+				</dl>
+			</section>
+			<section class="panel">
+				<details class="edit-details" open?={ len(data.FormErrors) > 0 }>
+					<summary>Edit link settings</summary>
+					<form class="form" method="post" action={ "/admin/links/" + data.Link.Code } hx-post={ "/admin/links/" + data.Link.Code } hx-target="#detail-body" hx-swap="outerHTML">
+						<input type="hidden" name="_csrf" value={ data.CSRF }/>
+						<input type="hidden" name="days" value={ itoa(int64(data.Days)) }/>
+						<label class="field">
+							<span>Destination URL</span>
+							<input type="url" name="target_url" required maxlength="2048" value={ data.Edit.TargetURL }/>
+							@FieldError("target_url", data.FormErrors)
+						</label>
+						<label class="field">
+							<span>Title</span>
+							<input type="text" name="title" maxlength="120" value={ data.Edit.Title }/>
+							@FieldError("title", data.FormErrors)
+						</label>
+						<div class="field-row">
+							<label class="field">
+								<span>Expires at <em class="muted">UTC</em></span>
+								<input type="datetime-local" name="expires_at" value={ data.Edit.ExpiresAt }/>
+								@FieldError("expires_at", data.FormErrors)
+							</label>
+							<label class="field">
+								<span>Click limit</span>
+								<input type="number" name="max_clicks" min="1" max="1000000000" step="1" placeholder="Unlimited" value={ data.Edit.MaxClicks }/>
+								@FieldError("max_clicks", data.FormErrors)
+							</label>
+						</div>
+						<label class="checkbox">
+							<input type="checkbox" name="is_active" value="true" checked?={ data.Edit.IsActive }/>
+							<span>Link is enabled</span>
+						</label>
+						<button class="btn btn-primary" type="submit">Save changes</button>
+					</form>
+				</details>
+			</section>
+		</div>
+		@AnalyticsSection(data)
+	</div>
+}
+
+templ AnalyticsSection(data DetailData) {
+	<section id="analytics" class="stack analytics">
+		<div class="section-head-inline">
+			<div>
+				<h2>Analytics</h2>
+				<p class="muted small">Clicks are counted atomically at redirect time.</p>
+			</div>
+			<div class="segmented" role="group" aria-label="Analytics range">
+				for _, d := range AnalyticsRanges {
+					<a class={ RangeTabClass(d == data.Days) } href={ "/admin/links/" + data.Link.Code + "/analytics" + AnalyticsQuery(d) } hx-get={ "/admin/links/" + data.Link.Code + "/analytics" + AnalyticsQuery(d) } hx-target="#analytics" hx-swap="outerHTML">{ itoa(int64(d)) } days</a>
+				}
+			</div>
+		</div>
+		<div class="stat-grid">
+			@StatCard("Clicks in range", FormatNumber(data.Stats.TotalClicks), "last "+itoa(int64(data.Days))+" days", "blue")
+			@StatCard("Unique visitors", FormatNumber(data.Stats.UniqueVisitors), "hashed IPs", "green")
+			@StatCard("All-time clicks", FormatNumber(data.Link.ClickCount), "", "violet")
+			@StatCardText("Top source", TopLabel(data.Stats.Sources), "in range", "amber")
+		</div>
+		if data.Stats.TotalClicks == 0 {
+			<div class="panel">
+				@EmptyState("No clicks in this range", "Share the short link or pick a wider range to see activity.")
+			</div>
+		} else {
+			@Chart(data.Stats.Series, data.Days)
+			<div class="analytics-grid">
+				@BreakdownCard("Referrers", data.Stats.Sources, MaxBreakdown(data.Stats.Sources))
+				@BreakdownCard("Browsers", data.Stats.Browsers, MaxBreakdown(data.Stats.Browsers))
+				@BreakdownCard("Devices", data.Stats.Devices, MaxBreakdown(data.Stats.Devices))
+			</div>
+		}
+		<section class="panel">
+			<div class="panel-head">
+				<h2 class="panel-title">Recent clicks</h2>
+				<span class="muted small">Latest 20, all time</span>
+			</div>
+			if len(data.Stats.Recent) == 0 {
+				@EmptyState("No clicks yet", "Once someone follows this short link, their visit appears here.")
+			} else {
+				<div class="table-wrap">
+					<table class="data-table">
+						<thead>
+							<tr>
+								<th scope="col">When</th>
+								<th scope="col">Source</th>
+								<th scope="col">Browser</th>
+								<th scope="col">Device</th>
+								<th scope="col">Type</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, click := range data.Stats.Recent {
+								<tr>
+									<td class="nowrap" title={ FormatDateTime(click.ClickedAt) }>{ FormatTimeAgo(click.ClickedAt, data.Now) }</td>
+									<td>{ click.Referer }</td>
+									<td>{ click.Browser }</td>
+									<td>{ click.OS }</td>
+									<td>
+										if click.IsBot {
+											<span class="badge badge-bot">Bot</span>
+										} else {
+											<span class="badge badge-active">Human</span>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	</section>
+}

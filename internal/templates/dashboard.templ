@@ -1,0 +1,135 @@
+package templates
+
+templ DashboardPage(data DashboardData) {
+	@AdminShell("Dashboard", data.CSRF, DashboardBody(data))
+}
+
+templ DashboardBody(data DashboardData) {
+	<div id="dashboard-body" class="stack">
+		@FlashBanner(data.Flash)
+		<div class="page-head">
+			<div>
+				<h1>Links</h1>
+				<p class="muted">Create, monitor, and disable short links.</p>
+			</div>
+			<a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener">Open site ↗</a>
+		</div>
+		<div id="stats-grid" class="stat-grid">
+			@StatCards(data.Summary)
+		</div>
+		<div class="dashboard-grid">
+			<section class="panel create-panel">
+				<h2 class="panel-title">New short link</h2>
+				<form class="form" method="post" action="/admin/links" hx-post="/admin/links" hx-target="#dashboard-body" hx-swap="outerHTML" hx-include="#link-filters">
+					<input type="hidden" name="_csrf" value={ data.CSRF }/>
+					<label class="field">
+						<span>Destination URL</span>
+						<input type="url" name="target_url" required maxlength="2048" placeholder="https://example.org/page" value={ data.Form.TargetURL }/>
+						@FieldError("target_url", data.FormErrors)
+					</label>
+					<label class="field">
+						<span>Custom alias <em class="muted">optional</em></span>
+						<div class="input-group">
+							<span class="input-prefix">{ DisplayHost(data.BaseURL) }/</span>
+							<input type="text" name="alias" maxlength="32" placeholder="launch-2026" value={ data.Form.Alias }/>
+						</div>
+						<span class="field-hint">Lowercase letters, numbers, hyphens and underscores. Leave empty for a Base62 code.</span>
+						@FieldError("alias", data.FormErrors)
+					</label>
+					<label class="field">
+						<span>Title <em class="muted">optional</em></span>
+						<input type="text" name="title" maxlength="120" placeholder="Placement drive 2026" value={ data.Form.Title }/>
+						@FieldError("title", data.FormErrors)
+					</label>
+					<div class="field-row">
+						<label class="field">
+							<span>Expires at <em class="muted">UTC</em></span>
+							<input type="datetime-local" name="expires_at" value={ data.Form.ExpiresAt }/>
+							@FieldError("expires_at", data.FormErrors)
+						</label>
+						<label class="field">
+							<span>Click limit</span>
+							<input type="number" name="max_clicks" min="1" max="1000000000" step="1" placeholder="Unlimited" value={ data.Form.MaxClicks }/>
+							@FieldError("max_clicks", data.FormErrors)
+						</label>
+					</div>
+					<button class="btn btn-primary btn-block" type="submit">Create short link</button>
+				</form>
+			</section>
+			<section class="panel links-panel">
+				<div class="panel-head">
+					<h2 class="panel-title">All links</h2>
+					<form id="link-filters" class="filters" method="get" action="/admin/links" hx-get="/admin/links" hx-target="#links-panel" hx-swap="innerHTML" hx-trigger="submit">
+						<input id="filter-q" type="search" name="q" value={ data.Query } placeholder="Search code, title, URL" aria-label="Search links" hx-get="/admin/links" hx-trigger="input changed delay:300ms" hx-target="#links-panel" hx-include="#link-filters"/>
+						<select name="status" aria-label="Filter by status" hx-get="/admin/links" hx-trigger="change" hx-target="#links-panel" hx-include="#link-filters">
+							<option value="all" selected?={ data.Status == "" || data.Status == "all" }>All statuses</option>
+							<option value="active" selected?={ data.Status == "active" }>Active</option>
+							<option value="expired" selected?={ data.Status == "expired" }>Expired</option>
+							<option value="exhausted" selected?={ data.Status == "exhausted" }>Limit reached</option>
+							<option value="disabled" selected?={ data.Status == "disabled" }>Disabled</option>
+						</select>
+						<noscript><button class="btn btn-ghost btn-sm" type="submit">Filter</button></noscript>
+					</form>
+				</div>
+				<div id="links-panel">
+					@LinkListInner(data)
+				</div>
+			</section>
+		</div>
+	</div>
+}
+
+templ LinkListInner(data DashboardData) {
+	if len(data.Links) == 0 {
+		if data.Query != "" || (data.Status != "" && data.Status != "all") {
+			@EmptyState("No matching links", "Try a different search term or status filter.")
+		} else {
+			@EmptyState("No links yet", "Create your first short link with the form on the left.")
+		}
+	} else {
+		<div class="table-wrap">
+			<table class="data-table">
+				<thead>
+					<tr>
+						<th scope="col">Short link</th>
+						<th scope="col">Destination</th>
+						<th scope="col" class="num">Clicks</th>
+						<th scope="col">Status</th>
+						<th scope="col" class="col-created">Created</th>
+						<th scope="col"><span class="sr-only">Actions</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, lv := range data.Links {
+						<tr>
+							<td>
+								<div class="link-cell">
+									<a class="code-link" href={ "/admin/links/" + lv.Link.Code }>{ lv.Link.Code }</a>
+									@CopyButton(lv.ShortURL, "Copy")
+								</div>
+							</td>
+							<td class="target-cell">
+								<span class="link-title">{ DisplayTitle(lv.Link) }</span>
+								<a class="target-url" href={ lv.Link.TargetURL } target="_blank" rel="noopener noreferrer nofollow">{ Truncate(lv.Link.TargetURL, 52) }</a>
+							</td>
+							<td class="num">{ FormatNumber(lv.Link.ClickCount) }</td>
+							<td>@StatusBadge(lv.Status, StatusHint(lv.Link, lv.Status))</td>
+							<td class="muted small nowrap col-created">{ FormatDate(lv.Link.CreatedAt) }</td>
+							<td class="row-actions">
+								<button type="button" class="btn btn-ghost btn-xs" hx-post={ "/admin/links/" + lv.Link.Code + "/toggle" } hx-target="#links-panel" hx-swap="innerHTML" hx-include="#link-filters">
+									if lv.Link.IsActive {
+										Disable
+									} else {
+										Enable
+									}
+								</button>
+								<button type="button" class="btn btn-danger btn-xs" hx-delete={ "/admin/links/" + lv.Link.Code } hx-target="#dashboard-body" hx-swap="outerHTML" hx-include="#link-filters" hx-confirm={ "Delete " + lv.Link.Code + "? The short link stops working immediately. Click analytics are retained in the database." }>Delete</button>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		@Pagination(data)
+	}
+}

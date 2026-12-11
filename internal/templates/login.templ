@@ -1,0 +1,64 @@
+package templates
+
+templ LoginPage(csrf string, errMsg string, next string) {
+	@PublicShell("Sign in", csrf, loginBody(csrf, errMsg, next))
+}
+
+templ loginBody(csrf string, errMsg string, next string) {
+	<section class="auth-wrap">
+		<div class="panel auth-card">
+			<div class="auth-head">
+				<span class="eyebrow">Admin access</span>
+				<h1>Welcome back</h1>
+				<p class="muted">Sign in to create links and read analytics.</p>
+			</div>
+			if errMsg != "" {
+				<div class="alert alert-error" role="alert">{ errMsg }</div>
+			}
+			<form method="post" action="/login" class="form">
+				<input type="hidden" name="_csrf" value={ csrf }/>
+				if next != "" {
+					<input type="hidden" name="next" value={ next }/>
+				}
+				<label class="field">
+					<span>Admin password</span>
+					<input type="password" name="password" required autofocus autocomplete="current-password" placeholder="Enter your password"/>
+				</label>
+				<button class="btn btn-primary btn-block" type="submit">Sign in</button>
+			</form>
+			<p class="muted small auth-foot">
+				The password is configured with <code>ADMIN_PASSWORD</code> or <code>ADMIN_PASSWORD_HASH</code>.
+			</p>
+		</div>
+	</section>
+}
+
+templ NotFoundPage() {
+	@PublicShell("Link unavailable", "", notFoundBody())
+}
+
+templ ErrorPage(title string, message string) {
+	@PublicShell(title, "", errorBody(title, message))
+}
+
+templ errorBody(title string, message string) {
+	<section class="auth-wrap">
+		<div class="panel auth-card centered">
+			<span class="eyebrow">Error</span>
+			<h1>{ title }</h1>
+			<p class="muted">{ message }</p>
+			<a class="btn btn-primary" href="/">Go to homepage</a>
+		</div>
+	</section>
+}
+
+templ notFoundBody() {
+	<section class="auth-wrap">
+		<div class="panel auth-card centered">
+			<span class="eyebrow">404</span>
+			<h1>This link is not available</h1>
+			<p class="muted">It may have expired, reached its click limit, been disabled, or never existed.</p>
+			<a class="btn btn-primary" href="/">Go to homepage</a>
+		</div>
+	</section>
+}

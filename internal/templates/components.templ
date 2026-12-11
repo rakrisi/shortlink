@@ -1,0 +1,167 @@
+package templates
+
+import (
+	"strconv"
+
+	"urlshortener/internal/domain"
+	"urlshortener/internal/store"
+)
+
+templ FieldError(field string, errors map[string]string) {
+	if errors != nil {
+		if msg, ok := errors[field]; ok && msg != "" {
+			<p class="field-error">{ msg }</p>
+		}
+	}
+}
+
+templ StatusBadge(status domain.Status, hint string) {
+	<span class={ "badge badge-" + string(status) } title={ hint }>
+		<span class="badge-dot"></span>
+		{ StatusLabel(status) }
+	</span>
+}
+
+templ StatCard(label string, value string, hint string, accent string) {
+	<div class={ "stat-card stat-accent-" + accent }>
+		<span class="stat-label">{ label }</span>
+		<strong class="stat-value">{ value }</strong>
+		if hint != "" {
+			<span class="stat-hint">{ hint }</span>
+		}
+	</div>
+}
+
+templ StatCardText(label string, value string, hint string, accent string) {
+	<div class={ "stat-card stat-accent-" + accent }>
+		<span class="stat-label">{ label }</span>
+		<strong class="stat-value stat-value-text">{ value }</strong>
+		if hint != "" {
+			<span class="stat-hint">{ hint }</span>
+		}
+	</div>
+}
+
+templ StatCards(summary store.Summary) {
+	@StatCard("Total links", FormatNumber(summary.TotalLinks), "", "blue")
+	@StatCard("Active", FormatNumber(summary.ActiveLinks), "ready to redirect", "green")
+	@StatCard("Total clicks", FormatNumber(summary.TotalClicks), "all time", "violet")
+	@StatCard("Clicks today", FormatNumber(summary.ClicksToday), "UTC day", "amber")
+}
+
+templ StatsGridOOB(summary store.Summary) {
+	<div id="stats-grid" class="stat-grid" hx-swap-oob="outerHTML:#stats-grid">
+		@StatCards(summary)
+	</div>
+}
+
+templ DashboardActionResult(data DashboardData) {
+	@StatsGridOOB(data.Summary)
+	@LinkListInner(data)
+}
+
+templ CopyButton(value string, label string) {
+	<button type="button" class="btn btn-ghost btn-xs copy-btn" data-copy={ value } aria-label={ "Copy " + label } title={ "Copy " + label }>
+		<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+			<rect x="7" y="7" width="9" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"></rect>
+			<path d="M13 7V5.4A1.4 1.4 0 0 0 11.6 4H5.4A1.4 1.4 0 0 0 4 5.4v7.2A1.4 1.4 0 0 0 5.4 14H7" fill="none" stroke="currentColor" stroke-width="1.5"></path>
+		</svg>
+		<span>{ label }</span>
+	</button>
+}
+
+templ FlashBanner(flash *Flash) {
+	if flash != nil {
+		<div class={ "alert alert-" + flash.Kind + " flash-banner" } role="status" data-flash>
+			<span>{ flash.Message }</span>
+			<button type="button" class="flash-close" data-dismiss-flash aria-label="Dismiss">×</button>
+		</div>
+	}
+}
+
+templ EmptyState(title string, body string) {
+	<div class="empty-state">
+		<svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" class="empty-icon">
+			<rect x="8" y="12" width="32" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="2"></rect>
+			<path d="M16 24h16M16 30h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+		</svg>
+		<h3>{ title }</h3>
+		<p>{ body }</p>
+	</div>
+}
+
+templ Pagination(d DashboardData) {
+	<div class="pagination">
+		<span class="pagination-summary">
+			if d.Total == 0 {
+				No links yet
+			} else {
+				Showing { FormatNumber(d.RangeStart()) }–{ FormatNumber(d.RangeEnd()) } of { FormatNumber(d.Total) }
+			}
+		</span>
+		<div class="pagination-actions">
+			if d.HasPrev() {
+				<a class="btn btn-ghost btn-sm" href={ "/admin/links" + PageQuery(d, d.Page-1) } hx-get={ "/admin/links" + PageQuery(d, d.Page-1) } hx-target="#links-panel" hx-swap="innerHTML">Previous</a>
+			} else {
+				<button type="button" class="btn btn-ghost btn-sm" disabled>Previous</button>
+			}
+			<span class="pagination-page">Page { itoa(int64(d.Page)) } of { itoa(int64(d.TotalPages())) }</span>
+			if d.HasNext() {
+				<a class="btn btn-ghost btn-sm" href={ "/admin/links" + PageQuery(d, d.Page+1) } hx-get={ "/admin/links" + PageQuery(d, d.Page+1) } hx-target="#links-panel" hx-swap="innerHTML">Next</a>
+			} else {
+				<button type="button" class="btn btn-ghost btn-sm" disabled>Next</button>
+			}
+		</div>
+	</div>
+}
+
+templ BreakdownCard(title string, items []store.Breakdown, max int64) {
+	<section class="panel breakdown-card">
+		<h3 class="panel-title">{ title }</h3>
+		if len(items) == 0 {
+			<p class="muted small">No data in this range.</p>
+		} else {
+			for _, item := range items {
+				<div class="breakdown-row">
+					<div class="breakdown-head">
+						<span class="breakdown-label">{ item.Label }</span>
+						<span class="breakdown-count">{ FormatNumber(item.Count) }</span>
+					</div>
+					<progress class="meter" value={ itoa(item.Count) } max={ itoa(max) }>{ itoa(item.Count) }</progress>
+				</div>
+			}
+		}
+	</section>
+}
+
+templ Chart(series []store.DayStat, days int) {
+	<div class="panel chart-card">
+		<div class="chart-head">
+			<h3 class="panel-title">Clicks over time</h3>
+			<span class="muted small">Last { itoa(int64(days)) } days · UTC</span>
+		</div>
+		@chartSVG(BuildChart(series))
+	</div>
+}
+
+templ chartSVG(cd ChartData) {
+	<svg class="chart" viewBox={ "0 0 720 220" } role="img" aria-label="Clicks per day chart">
+		for _, tick := range cd.YTicks {
+			<line x1={ ftoa(chartLeft) } x2={ ftoa(chartWidth - chartRight) } y1={ ftoa(tick.Y) } y2={ ftoa(tick.Y) } class="chart-grid"></line>
+			<text x={ ftoa(chartLeft - 8) } y={ ftoa(tick.Y + 4) } text-anchor="end" class="chart-axis-label">{ tick.Label }</text>
+		}
+		for _, bar := range cd.Bars {
+			<g class="chart-bar-group">
+				<title>{ bar.Title }</title>
+				<rect x={ ftoa(bar.X) } y={ ftoa(bar.Y) } width={ ftoa(bar.W) } height={ ftoa(bar.H) } rx="2" class="chart-bar"></rect>
+			</g>
+		}
+		for _, tick := range cd.XTicks {
+			<text x={ ftoa(tick.X) } y={ ftoa(chartHeight - 8) } text-anchor="middle" class="chart-axis-label">{ tick.Label }</text>
+		}
+	</svg>
+}
+
+func ftoa(f float64) string {
+	return strconv.FormatFloat(f, 'f', 2, 64)
+}
